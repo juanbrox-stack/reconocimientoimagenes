@@ -4,150 +4,135 @@ import requests
 from io import BytesIO
 from PIL import Image
 from google import genai
-from google.genai import types
 
-# Configuración de la página al estilo "Dark Mode" tecnológico
+# Configuración de la página
 st.set_page_config(
-    page_title="Extractor de Colores IA",
+    page_title="Extractor de Colores IA v2",
     page_icon="🎨",
     layout="wide"
 )
 
-# Estilos personalizados para emular la interfaz limpia del HTML
-st.markdown("""
-    <style>
-    .main-title { font-size: 2.2rem; font-weight: 700; color: #e2e8f0; margin-bottom: 0.2rem; }
-    .subtitle { font-size: 0.9rem; color: #06b6d4; font-family: monospace; margin-bottom: 2rem; }
-    </style>
-""", unsafe_allow_html=True)
+st.markdown('<h2 style="font-weight: 700; color: #e2e8f0; margin-bottom: 0rem;">🎨 Extractor de Colores <span style="color:#06b6d4;">IA</span></h2>', unsafe_allow_html=True)
+st.markdown('<p style="font-size: 0.9rem; color: #64748b; font-family: monospace; margin-bottom: 2rem;">Carga tu listado · Análisis Multimodal con Gemini 2.5 Flash</p>', unsafe_allow_html=True)
 
-st.markdown('<div class="main-title">🎨 Extractor de Colores <span style="color:#06b6d4;">IA</span></div>', unsafe_allow_html=True)
-st.markdown('<div class="subtitle">Análisis Multimodal de Productos · Gemini 2.5 Flash</div>', unsafe_allow_html=True)
-
-# --- BASE DE DATOS DE PRODUCTOS (Cargada desde tu HTML) ---
-PRODUCTS = [
-    {"sku":"A70_EU01_120166","url":"https://turaco.es/marketplaces/resources/imagenes/A70_EU01_120166/A70_EU01_120166_1_1500x1500.jpg"},
-    {"sku":"A70_EU01_119667","url":"https://turaco.es/marketplaces/resources/imagenes/A70_EU01_119667/A70_EU01_119667_1_1500x1500.jpg"},
-    {"sku":"A70_EU01_114518","url":"https://turaco.es/marketplaces/resources/imagenes/A70_EU01_114518/A70_EU01_114518_1_1500x1500.jpg"},
-    {"sku":"A90_EU01_001866","url":"https://turaco.es/marketplaces/resources/imagenes/A90_EU01_001866/A90_EU01_001866_1_1500x1500.jpg"},
-    {"sku":"A70_EU01_008572","url":"https://turaco.es/marketplaces/resources/imagenes/A70_EU01_008572/A70_EU01_008572_1_1500x1500.jpg"}
-    # Puedes añadir aquí el resto de la lista de tu JSON si lo requieres de manera estática
-]
-
-# --- LATERAL: CONFIGURACIÓN Y CREDENCIALES ---
+# --- BARRA LATERAL ---
 with st.sidebar:
     st.header("⚙️ Configuración")
-    
-    # Intentar obtener la API Key desde las variables de entorno, si no, pedirla en pantalla
     api_key = st.text_input("Gemini API Key", type="password", value=st.secrets.get("GEMINI_API_KEY", ""))
-    
     st.markdown("---")
-    st.markdown("### Modos de Entrada")
-    modo = st.radio("Selecciona origen de datos:", ["Lista de SKUs Predefinida", "Introducir URL Manual"])
+    st.markdown("### 📄 Origen de Datos")
+    
+    # Selector para usar datos de prueba o subir archivo propio
+    origen = st.radio("Selecciona origen de los productos:", ["Subir mi propio archivo (CSV / Excel)", "Usar datos de prueba"])
 
-# --- LÓGICA DE PROCESAMIENTO CON GEMINI ---
+# --- FUNCIÓN DE ANÁLISIS DE IMAGEN ---
 def analizar_color(url_imagen, key):
     try:
-        # 1. Descargar la imagen desde la URL
-        response = requests.get(url_imagen, timeout=10)
+        response = requests.get(url_imagen, timeout=8)
         response.raise_for_status()
         img = Image.open(BytesIO(response.content))
         
-        # 2. Inicializar cliente oficial de Gemini
         client = genai.Client(api_key=key)
-        
-        # 3. Llamar al modelo de visión con instrucciones precisas
-        prompt = "¿Cuál es el color principal de este producto? Responde exclusivamente con 1 a 3 palabras en español (ej: Negro, Blanco, Rojo y negro, Azul marino). No añadas nada más."
+        prompt = "¿Cuál es el color principal de este producto? Responde exclusivamente con 1 a 3 palabras en español (ej: Negro, Blanco, Rojo y negro). No añadas nada más."
         
         resultado = client.models.generate_content(
             model='gemini-2.5-flash',
             contents=[img, prompt]
         )
         return resultado.text.strip()
-    except Exception as e:
-        return f"Error: {str(e)}"
+    except Exception:
+        # Si falla la descarga o la IA, devolvemos un string vacío para rellenar a mano
+        return ""
 
-# --- INTERFAZ PRINCIPAL ---
+# --- CARGA DE DATOS ---
+df_productos = pd.DataFrame()
 
-if not api_key:
-    st.warning("⚠️ Por favor, introduce tu Gemini API Key en la barra lateral para continuar.")
+if origen == "Usar datos de prueba":
+    # Datos de muestra basados en tu HTML
+    df_productos = pd.DataFrame([
+        {"sku": "A70_EU01_120166", "url": "https://turaco.es/marketplaces/resources/imagenes/A70_EU01_120166/A70_EU01_120166_1_1500x1500.jpg"},
+        {"sku": "A70_EU01_119667", "url": "https://turaco.es/marketplaces/resources/imagenes/A70_EU01_119667/A70_EU01_119667_1_1500x1500.jpg"},
+        {"sku": "A90_EU01_001866", "url": "https://turaco.es/marketplaces/resources/imagenes/A90_EU01_001866/A90_EU01_001866_1_1500x1500.jpg"}
+    ])
 else:
-    if modo == "Introducir URL Manual":
-        st.subheader("🔗 Análisis Individual por URL")
-        col1, col2 = st.columns([2, 1])
-        
-        with col1:
-            sku_manual = st.text_input("SKU del Producto", value="PROD-MANUAL-01")
-            url_manual = st.text_input("URL de la Imagen de Producto")
-            btn_individual = st.button("▶ Analizar Producto")
+    archivo_subido = st.file_uploader("Sube tu archivo de productos (las columnas deben llamarse obligatoriamente 'sku' y 'url')", type=["csv", "xlsx"])
+    if archivo_subido:
+        if archivo_subido.name.endswith('.csv'):
+            df_productos = pd.read_csv(archivo_subido)
+        else:
+            df_productos = pd.read_excel(archivo_subido)
             
-        if btn_individual and url_manual:
-            with st.spinner("Analizando imagen..."):
-                color_detectado = analizar_color(url_manual, api_key)
-                
-                # Crear dataframe para mostrar el resultado en columnas
-                df_resultado = pd.DataFrame([{
-                    "SKU": sku_manual,
-                    "Color Detectado": color_detectado,
-                    "URL Imagen": url_manual
-                }])
-                
-                with col1:
-                    st.success("¡Análisis completado!")
-                    st.dataframe(df_resultado, use_container_width=True)
-                
-                with col2:
-                    try:
-                        st.image(url_manual, caption=sku_manual, use_container_width=True)
-                    except:
-                        st.caption("No se pudo previsualizar la imagen.")
+        # Normalizar nombres de columnas a minúsculas para evitar errores por mayúsculas
+        df_productos.columns = [c.lower().strip() for c in df_productos.columns]
 
-    elif modo == "Lista de SKUs Predefinida":
-        st.subheader("📋 Procesamiento por Lotes (SKUs del Sistema)")
-        
-        # Convertir la lista predefinida a DataFrame para que el usuario elija cuáles procesar
-        df_productos_base = pd.DataFrame(PRODUCTS)
-        
-        st.write(f"Se han detectado **{len(df_productos_base)}** productos en el sistema.")
-        
-        # Permitir al usuario filtrar cuántos procesar para no agotar cuotas
-        max_productos = st.slider("Cantidad de productos a procesar", 1, len(df_productos_base), min(5, len(df_productos_base)))
-        
-        if st.button("▶ Iniciar Extracción Masiva"):
-            resultados_lote = []
+# --- PROCESAMIENTO ---
+if df_productos.empty:
+    st.info("💡 Por favor, selecciona los datos de prueba o sube tu archivo CSV/Excel en la barra lateral para comenzar.")
+elif not api_key:
+    st.warning("⚠️ Introduce tu Gemini API Key en la barra lateral para activar el análisis por IA.")
+else:
+    # Asegurar que las columnas necesarias existan
+    if 'sku' not in df_productos.columns or 'url' not in df_productos.columns:
+        st.error("❌ El archivo debe contener obligatoriamente una columna llamada 'sku' y otra llamada 'url'.")
+    else:
+        # Inicializar el estado de la tabla de resultados si no existe
+        if "tabla_resultados" not in st.session_state:
+            st.session_state.tabla_resultados = pd.DataFrame(columns=["SKU", "Imagen", "Color Detectado", "URL_Original"])
+
+        col_btn, _ = st.columns([1, 3])
+        with col_btn:
+            btn_procesar = st.button("▶️ Procesar con IA", use_container_width=True)
+
+        if btn_procesar:
+            lista_resultados = []
+            progreso = st.progress(0)
+            status = st.empty()
             
-            # Barra de progreso dinámico
-            progreso_bar = st.progress(0)
-            status_text = st.empty()
-            
-            # Contenedor para ir mostrando la tabla en tiempo real
-            tabla_viva = st.empty()
-            
-            for i, row in df_productos_base.head(max_productos).iterrows():
-                status_text.text(f"Procesando {i+1}/{max_productos}: SKU {row['sku']}...")
+            total = len(df_productos)
+            for idx, row in df_productos.iterrows():
+                status.text(f"Procesando {idx+1}/{total}: SKU {row['sku']}...")
                 
-                # Ejecutar análisis
-                color = analizar_color(row['url'], api_key)
+                # Llamar a la IA
+                color_ia = analizar_color(row['url'], api_key)
                 
-                # Guardar resultado
-                resultados_lote.append({
-                    "SKU": row['sku'],
-                    "Color Detectado": color,
-                    "URL Imagen": row['url']
+                lista_resultados.append({
+                    "SKU": str(row['sku']),
+                    "Imagen": row['url'],  # Pasamos la URL directamente para que Streamlit renderice la preview
+                    "Color Detectado": color_ia,
+                    "URL_Original": row['url']
                 })
-                
-                # Actualizar elementos visuales
-                progreso_bar.progress((i + 1) / max_productos)
-                tabla_viva.dataframe(pd.DataFrame(resultados_lote), use_container_width=True)
-                
-            status_text.text("✅ ¡Procesamiento por lote finalizado!")
+                progreso.progress((idx + 1) / total)
             
-            # Permitir la descarga en CSV al terminar al igual que en tu HTML
-            df_final = pd.DataFrame(resultados_lote)
-            csv = df_final.to_csv(index=False).encode('utf-8')
+            status.text("✅ ¡Análisis por IA finalizado!")
+            st.session_state.tabla_resultados = pd.DataFrame(lista_resultados)
+
+        # --- TABLA EDITABLE Y PREVIEW ---
+        if not st.session_state.tabla_resultados.empty:
+            st.markdown("---")
+            st.subheader("📝 Tabla de Resultados (Editable)")
+            st.caption("💡 Si falta algún color (celda vacía) o quieres corregirlo, haz doble clic sobre la celda en la columna 'Color Detectado' para escribirlo manualmente.")
+            
+            # Usamos st.data_editor para permitir la edición manual y mostrar la preview de la imagen
+            datos_editados = st.data_editor(
+                st.session_state.tabla_resultados,
+                column_config={
+                    "SKU": st.column_config.TextColumn("SKU", disabled=True),
+                    "Imagen": st.column_config.ImageColumn("Vista Previa (Imagen)", width="medium"), # Muestra la foto directamente en la tabla
+                    "Color Detectado": st.column_config.TextColumn("Color Detectado (Haz doble clic para editar)", disabled=False),
+                    "URL_Original": st.column_config.TextColumn("URL Completa", disabled=True)
+                },
+                hide_index=True,
+                use_container_width=True
+            )
+            
+            # Actualizar el estado de la sesión con los datos que el usuario edite en tiempo real
+            st.session_state.tabla_resultados = datos_editados
+
+            # Botón para exportar el resultado final corregido por el usuario
+            csv = datos_editados.to_csv(index=False).encode('utf-8')
             st.download_button(
-                label="⬇️ Exportar Resultados a CSV",
+                label="⬇️ Exportar CSV Final (Con correcciones manuales)",
                 data=csv,
-                file_name="colores_productos_extracted.csv",
+                file_name="colores_productos_corregidos.csv",
                 mime="text/csv"
             )
